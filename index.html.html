@@ -1,0 +1,2093 @@
+<!DOCTYPE html>
+<html lang="ru" class="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Политика безопасности (CSP): разрешаем сетевые запросы ТОЛЬКО к официальному API Google Gemini -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://generativelanguage.googleapis.com; object-src 'none'; base-uri 'self';">
+    <title>ExamPrep — Конструктор и тренажер экзаменационных квизов</title>
+    <!-- Подключение Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Библиотека Mammoth.js для чтения .docx с сохранением форматирования (жирный шрифт, курсив) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+    <!-- Шрифт Inter для высокой читаемости -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#f0fdfa',
+                            100: '#ccfbf1',
+                            500: '#14b8a6',
+                            600: '#0d9488',
+                            700: '#0f766e',
+                            900: '#134e4a',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100 min-h-screen flex flex-col transition-colors duration-200 selection:bg-brand-500 selection:text-white">
+
+    <!-- Уведомления (Toast) вместо alert() -->
+    <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none max-w-sm w-full px-4 sm:px-0"></div>
+
+    <!-- Модальное окно подтверждения (вместо confirm()) -->
+    <div id="confirm-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl transform transition-all">
+            <h3 id="confirm-title" class="text-lg font-bold text-slate-900 dark:text-white mb-2">Подтверждение</h3>
+            <p id="confirm-message" class="text-sm text-slate-600 dark:text-slate-400 mb-6">Вы уверены?</p>
+            <div class="flex justify-end gap-3">
+                <button id="confirm-cancel-btn" class="px-4 py-2.5 rounded-xl text-sm font-medium text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition">Отмена</button>
+                <button id="confirm-ok-btn" class="px-4 py-2.5 rounded-xl text-sm font-medium text-white bg-rose-600 hover:bg-rose-700 transition shadow-sm">Подтвердить</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Модальное окно настроек перед запуском теста -->
+    <div id="launch-modal" class="fixed inset-0 z-40 hidden items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-xl font-bold text-slate-900 dark:text-white">Настройки сессии</h3>
+                <button onclick="closeLaunchModal()" class="p-2 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+            <p id="launch-quiz-title" class="text-sm font-medium text-brand-600 dark:text-brand-400 mb-5 truncate"></p>
+
+            <div class="space-y-4 mb-6">
+                <label class="flex items-center justify-between p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/50 cursor-pointer hover:border-brand-500/50 transition">
+                    <div>
+                        <div class="font-medium text-sm text-slate-900 dark:text-white">Перемешать вопросы</div>
+                        <div class="text-xs text-slate-500 dark:text-slate-400">Случайный порядок билетов</div>
+                    </div>
+                    <input type="checkbox" id="opt-shuffle-q" checked class="w-5 h-5 accent-brand-600 rounded cursor-pointer">
+                </label>
+
+                <label class="flex items-center justify-between p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/50 cursor-pointer hover:border-brand-500/50 transition">
+                    <div>
+                        <div class="font-medium text-sm text-slate-900 dark:text-white">Перемешать варианты ответов</div>
+                        <div class="text-xs text-slate-500 dark:text-slate-400">Исключает запоминание позиции</div>
+                    </div>
+                    <input type="checkbox" id="opt-shuffle-a" checked class="w-5 h-5 accent-brand-600 rounded cursor-pointer">
+                </label>
+
+                <label class="flex items-center justify-between p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/50 cursor-pointer hover:border-brand-500/50 transition">
+                    <div>
+                        <div class="font-medium text-sm text-slate-900 dark:text-white">Мгновенная проверка</div>
+                        <div class="text-xs text-slate-500 dark:text-slate-400">Сразу показывать ответ после клика (для 1 варианта)</div>
+                    </div>
+                    <input type="checkbox" id="opt-instant-check" class="w-5 h-5 accent-brand-600 rounded cursor-pointer">
+                </label>
+            </div>
+
+            <div class="flex gap-3">
+                <button onclick="closeLaunchModal()" class="flex-1 py-3 px-4 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition">Отмена</button>
+                <button onclick="confirmStartQuiz()" class="flex-1 py-3 px-4 rounded-xl text-sm font-semibold text-white bg-brand-600 hover:bg-brand-700 shadow-md shadow-brand-600/20 transition">Начать тест</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Шапка приложения -->
+    <header class="sticky top-0 z-30 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+            <button onclick="navigateTo('library')" class="flex items-center gap-2.5 text-left group focus:outline-none">
+                <div class="w-9 h-9 rounded-xl bg-brand-600 text-white flex items-center justify-center shadow-sm group-hover:bg-brand-700 transition">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                </div>
+                <div>
+                    <span class="font-bold text-lg tracking-tight text-slate-900 dark:text-white block leading-none">ExamPrep</span>
+                    <span class="text-[11px] font-medium text-slate-500 dark:text-slate-400">Академический тренажер</span>
+                </div>
+            </button>
+
+            <div class="flex items-center gap-2">
+                <button id="header-lib-btn" onclick="navigateTo('library')" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
+                    Библиотека
+                </button>
+                <button onclick="navigateTo('ai-import')" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                    <span class="hidden sm:inline">ИИ-импорт</span>
+                    <span class="sm:hidden">ИИ</span>
+                </button>
+                <button onclick="openApiKeyModal()" title="Настройки Gemini API" class="relative p-2.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-transparent hover:border-slate-200 dark:hover:border-slate-700 transition">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"/></svg>
+                    <span id="api-key-indicator" class="absolute top-2 right-2 w-2 h-2 rounded-full bg-amber-500"></span>
+                </button>
+                <button onclick="toggleTheme()" aria-label="Переключить тему" class="p-2.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-transparent hover:border-slate-200 dark:hover:border-slate-700 transition">
+                    <!-- Иконка солнца (для темной темы) -->
+                    <svg id="theme-icon-sun" class="w-5 h-5 hidden dark:block text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+                    <!-- Иконка луны (для светлой темы) -->
+                    <svg id="theme-icon-moon" class="w-5 h-5 block dark:hidden text-slate-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Основной контейнер -->
+    <main class="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
+
+        <!-- Модальное окно настройки Gemini API Key -->
+        <div id="apikey-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
+            <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-5">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-9 h-9 rounded-xl bg-indigo-100 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"/></svg>
+                        </div>
+                        <div>
+                            <h3 class="text-lg font-bold text-slate-900 dark:text-white">Ключ Gemini API</h3>
+                            <p class="text-xs text-slate-500 dark:text-slate-400">Хранится локально только в вашем браузере</p>
+                        </div>
+                    </div>
+                    <button onclick="closeApiKeyModal()" class="p-2 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                    </button>
+                </div>
+
+                <div class="space-y-2">
+                    <label for="gemini-api-key-input" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Ваш API Key (AIzaSy...)</label>
+                    <div class="relative">
+                        <input type="password" id="gemini-api-key-input" placeholder="Вставьте ключ из Google AI Studio..." class="w-full px-4 py-3 pr-20 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 font-mono text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        <button type="button" onclick="toggleApiKeyVisibility()" class="absolute right-2.5 top-1/2 -translate-y-1/2 px-2.5 py-1 rounded-lg text-xs font-medium text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 bg-slate-200/60 dark:bg-slate-800">
+                            Показать
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Переключатель режима хранения ключа (сессия или постоянно) -->
+                <label class="flex items-center justify-between p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/60 cursor-pointer hover:border-indigo-500/40 transition">
+                    <div class="pr-3">
+                        <div class="font-semibold text-xs sm:text-sm text-slate-900 dark:text-white">Не запоминать после закрытия вкладки</div>
+                        <div class="text-[11px] text-slate-500 dark:text-slate-400">Использовать временную память (sessionStorage) — безопасно для чужих ПК</div>
+                    </div>
+                    <input type="checkbox" id="gemini-api-key-session-only" class="w-5 h-5 accent-indigo-600 rounded cursor-pointer shrink-0">
+                </label>
+
+                <div class="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2 text-xs text-slate-600 dark:text-slate-400">
+                    <div class="font-bold text-slate-800 dark:text-slate-200">Как получить бесплатный ключ за 1 минуту:</div>
+                    <ol class="list-decimal list-inside space-y-1 leading-relaxed">
+                        <li>Перейдите в <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="text-indigo-600 dark:text-indigo-400 font-semibold underline">Google AI Studio (aistudio.google.com)</a>.</li>
+                        <li>Войдите через свой Google-аккаунт и нажмите <strong>«Create API key»</strong>.</li>
+                        <li>Скопируйте сгенерированный ключ и вставьте его в поле выше.</li>
+                    </ol>
+                </div>
+
+                <div class="flex items-center justify-between gap-3 pt-1">
+                    <button onclick="clearApiKey()" class="px-3.5 py-2.5 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition">
+                        Удалить ключ
+                    </button>
+                    <div class="flex gap-2">
+                        <button onclick="closeApiKeyModal()" class="px-4 py-2.5 rounded-xl text-sm font-medium text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition">Отмена</button>
+                        <button onclick="saveApiKey()" class="px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 shadow-sm transition">Сохранить ключ</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ========================================================= -->
+        <!-- 1. ЭКРАН БИБЛИОТЕКИ ТЕСТОВ                                 -->
+        <!-- ========================================================= -->
+        <section id="view-library" class="space-y-6">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                <div>
+                    <h1 class="text-2xl font-bold text-slate-900 dark:text-white">Ваши экзаменационные наборы</h1>
+                    <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">Создавайте тесты из конспектов, распознавайте файлы через ИИ и отрабатывайте ошибки.</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <button onclick="navigateTo('ai-import')" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-indigo-700 dark:text-indigo-200 bg-indigo-50 dark:bg-indigo-950/70 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 transition w-full sm:w-auto">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                        ИИ-импорт из документа
+                    </button>
+                    <button onclick="openEditor()" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-white bg-brand-600 hover:bg-brand-700 shadow-sm shadow-brand-600/20 transition w-full sm:w-auto">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                        Создать вручную
+                    </button>
+                </div>
+            </div>
+
+            <!-- Панель импорта / экспорта -->
+            <div class="flex flex-wrap items-center justify-between gap-3 px-1">
+                <div class="text-sm font-medium text-slate-500 dark:text-slate-400">
+                    Всего наборов: <span id="library-count" class="text-slate-900 dark:text-white font-semibold">0</span>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button onclick="exportAllJSON()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 transition">
+                        <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                        Экспорт в JSON
+                    </button>
+                    <label class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer">
+                        <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+                        Импорт из JSON
+                        <input type="file" id="import-json-input" accept=".json" class="hidden" onchange="importFromJSON(event)">
+                    </label>
+                    <button onclick="wipeAllSiteData()" title="Удалить все тесты и ключи из браузера" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-rose-600 dark:text-rose-400 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                        Очистить всё
+                    </button>
+                </div>
+            </div>
+
+            <!-- Сетка карточек тестов -->
+            <div id="quiz-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+        </section>
+
+
+        <!-- ========================================================= -->
+        <!-- 1.5 ЭКРАН ИИ-ИМПОРТА ДОКУМЕНТОВ (GEMINI API)              -->
+        <!-- ========================================================= -->
+        <section id="view-ai-import" class="hidden space-y-6">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div class="flex items-center gap-3">
+                    <button onclick="navigateTo('library')" class="p-2 rounded-xl text-slate-500 hover:text-slate-800 dark:hover:text-white bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 transition">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
+                    </button>
+                    <div>
+                        <h1 class="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                            ИИ-извлечение тестов из документов
+                            <span class="px-2 py-0.5 text-[11px] font-bold rounded-md bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">Gemini</span>
+                        </h1>
+                        <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400">Загрузите PDF, Word (.docx), фото билетов или текст — ИИ сам найдет вопросы и отмеченные ответы.</p>
+                    </div>
+                </div>
+
+                <button onclick="openApiKeyModal()" id="ai-key-status-btn" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold border transition self-start sm:self-auto">
+                    <span id="ai-key-dot" class="w-2 h-2 rounded-full"></span>
+                    <span id="ai-key-status-text">API-ключ не задан</span>
+                </button>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <!-- Левая колонка: загрузка и инструкции -->
+                <div class="lg:col-span-2 space-y-5">
+                    <div class="bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-5">
+                        <!-- Зона Drag & Drop -->
+                        <div>
+                            <label class="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">1. Загрузите файл с билетами или вставьте текст ниже</label>
+                            <div id="ai-dropzone" ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleFileDrop(event)" onclick="document.getElementById('ai-file-input').click()" class="border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-indigo-500 dark:hover:border-indigo-400 rounded-2xl p-6 text-center cursor-pointer bg-slate-50/60 dark:bg-slate-950/50 transition group">
+                                <input type="file" id="ai-file-input" accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp" class="hidden" onchange="handleAiFileSelect(event)">
+                                <div class="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-950/80 text-indigo-600 dark:text-indigo-400 mx-auto flex items-center justify-center mb-3 group-hover:scale-105 transition">
+                                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
+                                </div>
+                                <p class="text-sm font-semibold text-slate-800 dark:text-slate-200">Нажмите для выбора файла или перетащите его сюда</p>
+                                <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Поддерживаются: <strong>PDF, Word (.docx), Фото/Скриншоты (JPG, PNG), TXT</strong></p>
+                            </div>
+
+                            <!-- Карточка выбранного файла -->
+                            <div id="ai-selected-file-card" class="hidden mt-3 p-3.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/70 flex items-center justify-between gap-3">
+                                <div class="flex items-center gap-3 min-w-0">
+                                    <div class="w-9 h-9 rounded-lg bg-indigo-600 text-white flex items-center justify-center font-bold text-xs shrink-0" id="ai-file-ext">PDF</div>
+                                    <div class="min-w-0">
+                                        <div id="ai-file-name" class="text-sm font-semibold text-slate-900 dark:text-white truncate">document.pdf</div>
+                                        <div id="ai-file-meta" class="text-xs text-slate-500 dark:text-slate-400">Готов к анализу</div>
+                                    </div>
+                                </div>
+                                <button type="button" onclick="clearAiFile()" class="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-white/60 dark:hover:bg-slate-800 transition" title="Убрать файл">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Или вставка сырого текста -->
+                        <div>
+                            <label for="ai-raw-text-input" class="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">Или вставьте скопированный текст из билетов / методички:</label>
+                            <textarea id="ai-raw-text-input" rows="4" placeholder="Вставьте сюда текст вопросов, если не загружаете файл..." class="w-full p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-sm text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"></textarea>
+                        </div>
+
+                        <!-- Указания для ИИ -->
+                        <div class="space-y-2.5">
+                            <label for="ai-custom-prompt" class="block text-sm font-semibold text-slate-700 dark:text-slate-300">2. Уточнение для ИИ (как отмечены правильные ответы?)</label>
+                            <input type="text" id="ai-custom-prompt" placeholder="Например: Правильные ответы выделены жирным шрифтом или подчеркнуты. Добавь краткое пояснение." class="w-full px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 transition">
+
+                            <!-- Быстрые пресеты подсказок -->
+                            <div class="flex flex-wrap gap-1.5">
+                                <button type="button" onclick="appendAiPreset('Правильные ответы выделены жирным шрифтом.')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-indigo-50 hover:text-indigo-700 dark:hover:bg-indigo-950 dark:hover:text-indigo-300 transition">
+                                    + Жирный шрифт
+                                </button>
+                                <button type="button" onclick="appendAiPreset('Правильные ответы отмечены цветом, маркером или галочкой.')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-indigo-50 hover:text-indigo-700 dark:hover:bg-indigo-950 dark:hover:text-indigo-300 transition">
+                                    + Выделены цветом / галочкой
+                                </button>
+                                <button type="button" onclick="appendAiPreset('Таблица ключей с правильными ответами находится в конце документа.')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-indigo-50 hover:text-indigo-700 dark:hover:bg-indigo-950 dark:hover:text-indigo-300 transition">
+                                    + Ключи в конце файла
+                                </button>
+                                <button type="button" onclick="appendAiPreset('Если ответы не отмечены, определи правильные сам по медицинским/научным знаниям и напиши пояснение.')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-indigo-50 hover:text-indigo-700 dark:hover:bg-indigo-950 dark:hover:text-indigo-300 transition">
+                                    + Решить за меня
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Кнопка запуска ИИ -->
+                        <button id="btn-run-ai-extract" onclick="runAiDocumentExtraction()" class="w-full py-3.5 px-5 rounded-xl text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 shadow-md shadow-indigo-600/20 disabled:opacity-60 disabled:pointer-events-none transition flex items-center justify-center gap-2.5">
+                            <svg id="ai-btn-icon" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                            <svg id="ai-btn-spinner" class="w-5 h-5 animate-spin hidden" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                            <span id="ai-btn-label">Распознать вопросы и создать тест</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Правая колонка: как это работает -->
+                <div class="space-y-4">
+                    <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3.5">
+                        <h3 class="font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                            <svg class="w-5 h-5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"/></svg>
+                            Возможности ИИ-парсера
+                        </h3>
+                        <ul class="text-xs text-slate-600 dark:text-slate-400 space-y-2.5 leading-relaxed">
+                            <li class="flex items-start gap-2">
+                                <span class="text-indigo-600 font-bold">✓</span>
+                                <span><strong>PDF и скриншоты:</strong> Gemini визуально видит галочки, подчеркивания, выделение цветом и жирный шрифт на страницах.</span>
+                            </li>
+                            <li class="flex items-start gap-2">
+                                <span class="text-indigo-600 font-bold">✓</span>
+                                <span><strong>Word (.docx):</strong> перед отправкой документ конвертируется с сохранением тегов <code class="font-mono">&lt;strong&gt;</code> и <code class="font-mono">&lt;em&gt;</code>, поэтому ИИ точно знает, какие пункты были выделены жирным.</span>
+                            </li>
+                            <li class="flex items-start gap-2">
+                                <span class="text-indigo-600 font-bold">✓</span>
+                                <span><strong>Редактирование результата:</strong> после обработки все вопросы откроются в редакторе, где вы сможете проверить их и сохранить в библиотеку.</span>
+                            </li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- 2. ЭКРАН РЕДАКТОРА И ПАРСЕРА ТЕСТОВ                       -->
+        <!-- ========================================================= -->
+        <section id="view-editor" class="hidden space-y-6">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <button onclick="navigateTo('library')" class="p-2 rounded-xl text-slate-500 hover:text-slate-800 dark:hover:text-white bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 transition">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
+                    </button>
+                    <h1 id="editor-page-title" class="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">Новый тест</h1>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button onclick="navigateTo('ai-import')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 transition">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                        Загрузить через ИИ
+                    </button>
+                    <div id="live-parse-badge" class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-brand-50 text-brand-700 dark:bg-brand-900/40 dark:text-brand-300 border border-brand-200 dark:border-brand-800">
+                        <span class="w-2 h-2 rounded-full bg-brand-500 animate-pulse"></span>
+                        Распознано вопросов: <span id="parsed-count">0</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Форма редактора теста -->
+            <div class="bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-5">
+                <div>
+                    <label for="editor-title" class="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Название предмета или темы</label>
+                    <input type="text" id="editor-title" placeholder="Например: Анатомия ЦНС — Модуль 2" class="w-full px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500 transition">
+                </div>
+
+                <div>
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                        <label for="editor-raw-input" class="text-sm font-semibold text-slate-700 dark:text-slate-300">Вопросы и ответы (<code class="font-mono text-xs">+</code> верный, <code class="font-mono text-xs">-</code> неверный, <code class="font-mono text-xs">?</code> пояснение)</label>
+                        <div class="flex items-center gap-2">
+                            <button type="button" onclick="insertSyntaxExample()" class="text-xs font-medium text-brand-600 dark:text-brand-400 hover:underline">Вставить пример</button>
+                            <span class="text-slate-300 dark:text-slate-700">|</span>
+                            <button type="button" onclick="clearEditorText()" class="text-xs font-medium text-slate-500 hover:text-rose-600 transition">Очистить</button>
+                        </div>
+                    </div>
+                    <textarea id="editor-raw-input" rows="12" oninput="handleLiveParse()" placeholder="Текст вопроса&#10;- Неправильный вариант&#10;+ Правильный вариант&#10;? Пояснение (необязательно)" class="w-full p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 font-mono text-xs sm:text-sm text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500 transition leading-relaxed"></textarea>
+                </div>
+
+                <div id="parse-warnings" class="hidden p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-800 dark:text-amber-300 space-y-1"></div>
+
+                <div class="flex flex-col sm:flex-row items-center justify-end gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <button type="button" onclick="navigateTo('library')" class="w-full sm:w-auto px-5 py-2.5 rounded-xl text-sm font-medium text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition">Отмена</button>
+                    <button type="button" onclick="saveQuiz(false)" class="w-full sm:w-auto px-5 py-2.5 rounded-xl text-sm font-semibold text-brand-700 dark:text-brand-300 bg-brand-50 dark:bg-brand-950/60 border border-brand-200 dark:border-brand-800 hover:bg-brand-100 transition">Сохранить в библиотеку</button>
+                    <button type="button" onclick="saveQuiz(true)" class="w-full sm:w-auto px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-brand-600 hover:bg-brand-700 shadow-sm shadow-brand-600/20 transition">Сохранить и начать</button>
+                </div>
+            </div>
+        </section>
+
+
+        <!-- ========================================================= -->
+        <!-- 3. ЭКРАН ПРОХОЖДЕНИЯ КВИЗА                                -->
+        <!-- ========================================================= -->
+        <section id="view-quiz" class="hidden space-y-5 max-w-3xl mx-auto">
+            <!-- Верхняя панель прогресса -->
+            <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
+                <div class="flex items-center justify-between gap-4">
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-2">
+                            <span id="quiz-mode-badge" class="hidden px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-md bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">Работа над ошибками</span>
+                            <h2 id="quiz-active-title" class="text-sm font-bold text-slate-900 dark:text-white truncate">Название теста</h2>
+                        </div>
+                        <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                            Вопрос <span id="quiz-current-num" class="font-bold text-slate-800 dark:text-slate-200">1</span> из <span id="quiz-total-num" class="font-bold text-slate-800 dark:text-slate-200">10</span>
+                        </p>
+                    </div>
+                    <button onclick="exitQuizPrompt()" class="px-3 py-1.5 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50 dark:hover:text-rose-400 transition shrink-0">
+                        Выйти
+                    </button>
+                </div>
+
+                <!-- Прогресс-бар -->
+                <div class="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                    <div id="quiz-progress-bar" class="h-full bg-brand-600 transition-all duration-300 rounded-full" style="width: 10%"></div>
+                </div>
+            </div>
+
+            <!-- Карточка вопроса -->
+            <div class="bg-white dark:bg-slate-900 p-5 sm:p-7 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-6">
+                <div class="space-y-3">
+                    <span id="question-type-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                        Один вариант
+                    </span>
+                    <h3 id="question-text" class="text-lg sm:text-xl font-semibold text-slate-900 dark:text-white leading-snug whitespace-pre-line">
+                        Текст вопроса
+                    </h3>
+                </div>
+
+                <!-- Список вариантов ответа -->
+                <div id="options-container" class="space-y-3"></div>
+
+                <!-- Блок подсказки / пояснения (раскрывается по кнопке «Показать ответ») -->
+                <div id="hint-box" class="hidden p-4 rounded-xl bg-sky-50/80 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800/60 space-y-1.5 transition-all">
+                    <div class="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sky-700 dark:text-sky-400">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"/></svg>
+                        Правильный ответ и пояснение
+                    </div>
+                    <p id="hint-explanation-text" class="text-sm text-slate-700 dark:text-slate-300 leading-relaxed"></p>
+                    <div class="pt-1">
+                        <button type="button" id="btn-ai-explain-quiz" onclick="explainCurrentQuestionWithAI()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-100/80 dark:bg-indigo-950/70 hover:bg-indigo-200/80 dark:hover:bg-indigo-900/70 transition">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                            Объяснить подробнее с ИИ
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Панель управления вопросом -->
+                <div class="pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                    <button id="btn-show-answer" onclick="revealCurrentAnswer()" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 hover:bg-amber-100 dark:hover:bg-amber-900/50 transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+                        Показать ответ
+                    </button>
+
+                    <div class="flex items-center gap-2 ml-auto">
+                        <button id="btn-prev-q" onclick="prevQuestion()" class="px-4 py-2.5 rounded-xl text-sm font-medium text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none transition">
+                            Назад
+                        </button>
+                        <button id="btn-next-q" onclick="nextQuestion()" class="px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-brand-600 hover:bg-brand-700 shadow-sm shadow-brand-600/20 transition">
+                            Далее
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Навигационная сетка вопросов -->
+            <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                <div class="flex items-center justify-between mb-3">
+                    <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">Навигация по вопросам</span>
+                    <button onclick="finishQuiz()" class="text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline">Завершить досрочно</button>
+                </div>
+                <div id="question-nav-grid" class="flex flex-wrap gap-1.5"></div>
+            </div>
+        </section>
+
+
+        <!-- ========================================================= -->
+        <!-- 4. ЭКРАН РЕЗУЛЬТАТОВ И РАБОТЫ НАД ОШИБКАМИ                -->
+        <!-- ========================================================= -->
+        <section id="view-results" class="hidden space-y-6 max-w-3xl mx-auto">
+            <!-- Сводная карточка -->
+            <div class="bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm text-center space-y-6">
+                <div>
+                    <span class="inline-block px-3 py-1 rounded-full text-xs font-semibold bg-brand-50 text-brand-700 dark:bg-brand-900/40 dark:text-brand-300 mb-2">Тестирование завершено</span>
+                    <h2 id="res-quiz-title" class="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">Название теста</h2>
+                </div>
+
+                <div class="grid grid-cols-3 gap-3 sm:gap-4 max-w-lg mx-auto">
+                    <div class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                        <div id="res-percent" class="text-2xl sm:text-3xl font-extrabold text-brand-600 dark:text-brand-400">0%</div>
+                        <div class="text-xs text-slate-500 dark:text-slate-400 mt-1">Точность</div>
+                    </div>
+                    <div class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                        <div id="res-score" class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white">0 / 0</div>
+                        <div class="text-xs text-slate-500 dark:text-slate-400 mt-1">Верных ответов</div>
+                    </div>
+                    <div class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                        <div id="res-time" class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white">00:00</div>
+                        <div class="text-xs text-slate-500 dark:text-slate-400 mt-1">Время</div>
+                    </div>
+                </div>
+
+                <!-- Кнопки действий после теста -->
+                <div class="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+                    <button id="btn-retry-mistakes" onclick="retryMistakesOnly()" class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 shadow-md shadow-rose-600/20 transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                        Пройти заново только ошибки (<span id="mistakes-count-btn">0</span>)
+                    </button>
+                    <button onclick="retryFullQuiz()" class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition">
+                        Пройти весь тест заново
+                    </button>
+                    <button onclick="navigateTo('library')" class="w-full sm:w-auto px-5 py-3 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition">
+                        В библиотеку
+                    </button>
+                </div>
+            </div>
+
+            <!-- Фильтр и подробный разбор ответов -->
+            <div class="space-y-4">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <h3 class="text-lg font-bold text-slate-900 dark:text-white">Разбор вопросов</h3>
+                    <div class="inline-flex p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800 self-start">
+                        <button id="filter-all-btn" onclick="setResultFilter('all')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm transition">
+                            Все вопросы
+                        </button>
+                        <button id="filter-mistakes-btn" onclick="setResultFilter('mistakes')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition">
+                            Только с ошибками
+                        </button>
+                    </div>
+                </div>
+
+                <div id="results-review-list" class="space-y-4"></div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Подвал -->
+    <footer class="border-t border-slate-200 dark:border-slate-800 py-5 mt-12">
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-400 dark:text-slate-500">
+            <span>ExamPrep — локальное хранение данных в браузере</span>
+            <span>Создано для эффективной подготовки к сессии</span>
+        </div>
+    </footer>
+
+    <script>
+        /**
+         * ============================================================================
+         * СОСТОЯНИЕ ПРИЛОЖЕНИЯ И КОНСТАНТЫ
+         * ============================================================================
+         */
+        const STORAGE_KEY = 'examprep_quizzes_v1';
+        const THEME_KEY = 'examprep_theme_v1';
+        const API_KEY_STORAGE = 'examprep_gemini_api_key_v1';
+        const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+
+        // Демонстрационный тест по биохимии / медицине
+        const DEFAULT_DEMO_QUIZ = {
+            id: 'demo-biochem-1',
+            title: 'Биохимия и физиология (Демо-тест)',
+            createdAt: Date.now(),
+            bestScore: null,
+            rawText: `Какой фермент катализирует необратимое превращение пирувата в лактат в анаэробных условиях?
+- Пируватдегидрогеназа
++ Лактатдегидрогеназа (ЛДГ)
+- Цитратсинтаза
+- Пируваткарбоксилаза
+? Лактатдегидрогеназа восстанавливает пируват до лактата, регенерируя NAD+, необходимый для продолжения гликолиза.
+
+Какие из перечисленных витаминов являются жирорастворимыми? (выберите все верные)
++ Витамин A (ретинол)
+- Витамин C (аскорбиновая кислота)
++ Витамин D (кальциферол)
+- Витамин B1 (тиамин)
++ Витамин K (филлохинон)
+? К жирорастворимым относятся витамины A, D, E, K. Витамины группы B и витамин C — водорастворимые.
+
+Где в эукариотической клетке протекают реакции цикла трикарбоновых кислот (цикла Кребса)?
+- В цитозоле
++ В матриксе митохондрий
+- На рибосомах шероховатой ЭПС
+- В межмембранном пространстве митохондрий
+? Все ферменты цикла Кребса находятся в матриксе митохондрий, за исключением сукцинатдегидрогеназы, встроенной во внутреннюю мембрану.`
+        };
+
+        let quizzes = [];
+        let editingQuizId = null;
+        let pendingLaunchQuizId = null;
+        let selectedAiFile = null;
+
+        // Состояние активной сессии квиза
+        let activeSession = {
+            quizId: null,
+            quizTitle: '',
+            isMistakesMode: false,
+            questions: [],         // Массив объектов вопросов для текущей сессии
+            currentIndex: 0,
+            userAnswers: [],       // Массив массивов индексов выбранных ответов: [[0], [1, 2], ...]
+            revealedFlags: [],     // Массив boolean: нажимал ли пользователь "Показать ответ" на этом вопросе
+            instantCheck: false,
+            startTime: null,
+            endTime: null
+        };
+
+        let currentResultFilter = 'all';
+
+        /**
+         * ============================================================================
+         * ИНИЦИАЛИЗАЦИЯ И УПРАВЛЕНИЕ ТЕМОЙ
+         * ============================================================================
+         */
+        window.addEventListener('DOMContentLoaded', () => {
+            initTheme();
+            updateApiKeyUI();
+            loadQuizzes();
+            renderLibrary();
+        });
+
+        function initTheme() {
+            const savedTheme = localStorage.getItem(THEME_KEY);
+            const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+            if (savedTheme === 'dark' || (!savedTheme && prefersDark)) {
+                document.documentElement.classList.add('dark');
+            } else {
+                document.documentElement.classList.remove('dark');
+            }
+        }
+
+        function toggleTheme() {
+            const html = document.documentElement;
+            const isDark = html.classList.toggle('dark');
+            localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light');
+        }
+
+        /**
+         * ============================================================================
+         * НАВИГАЦИЯ И UI-УТИЛИТЫ (TOAST / CONFIRM)
+         * ============================================================================
+         */
+        function navigateTo(viewName) {
+            const views = ['library', 'ai-import', 'editor', 'quiz', 'results'];
+            views.forEach(v => {
+                const el = document.getElementById(`view-${v}`);
+                if (el) el.classList.toggle('hidden', v !== viewName);
+            });
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+
+            const colors = {
+                success: 'bg-emerald-600 text-white border-emerald-500',
+                error: 'bg-rose-600 text-white border-rose-500',
+                info: 'bg-slate-900 dark:bg-slate-800 text-white border-slate-700'
+            };
+
+            toast.className = `pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-xl shadow-lg border text-sm font-medium transform transition-all duration-300 translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+            toast.innerHTML = `<span class="flex-1">${escapeHTML(message)}</span>`;
+
+            container.appendChild(toast);
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('translate-y-2', 'opacity-0');
+                setTimeout(() => toast.remove(), 300);
+            }, 3200);
+        }
+
+        function showConfirm(title, message, onConfirm) {
+            const modal = document.getElementById('confirm-modal');
+            document.getElementById('confirm-title').textContent = title;
+            document.getElementById('confirm-message').textContent = message;
+
+            const okBtn = document.getElementById('confirm-ok-btn');
+            const cancelBtn = document.getElementById('confirm-cancel-btn');
+
+            const cleanup = () => {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+                okBtn.onclick = null;
+                cancelBtn.onclick = null;
+            };
+
+            cancelBtn.onclick = cleanup;
+            okBtn.onclick = () => {
+                cleanup();
+                onConfirm();
+            };
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function escapeHTML(str) {
+            if (!str) return '';
+            return str
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        /**
+         * ============================================================================
+         * ХРАНИЛИЩЕ (LOCALSTORAGE) И ИМПОРТ/ЭКСПОРТ JSON
+         * ============================================================================
+         */
+        function loadQuizzes() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) {
+                    quizzes = JSON.parse(raw);
+                } else {
+                    // Первый запуск: добавляем демо-тест
+                    const parsedQuestions = parseQuestionsText(DEFAULT_DEMO_QUIZ.rawText).questions;
+                    quizzes = [{
+                        ...DEFAULT_DEMO_QUIZ,
+                        questions: parsedQuestions
+                    }];
+                    saveQuizzesToStorage();
+                }
+            } catch (e) {
+                console.error('Ошибка чтения localStorage:', e);
+                quizzes = [];
+            }
+        }
+
+        function saveQuizzesToStorage() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(quizzes));
+            } catch (e) {
+                showToast('Не удалось сохранить данные в память браузера', 'error');
+            }
+        }
+
+        function exportAllJSON() {
+            if (quizzes.length === 0) {
+                showToast('Библиотека пуста, нечего экспортировать', 'error');
+                return;
+            }
+            const dataStr = JSON.stringify(quizzes, null, 2);
+            const blob = new Blob([dataStr], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+
+            const a = document.createElement('a');
+            const dateStr = new Date().toISOString().slice(0, 10);
+            a.href = url;
+            a.download = `examprep-backup-${dateStr}.json`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+
+            showToast('Файл резервной копии JSON скачан', 'success');
+        }
+
+        function importFromJSON(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const imported = JSON.parse(e.target.result);
+                    const list = Array.isArray(imported) ? imported : [imported];
+                    let addedCount = 0;
+
+                    list.forEach(item => {
+                        if (item && item.title && Array.isArray(item.questions) && item.questions.length > 0) {
+                            // Строгая санитизация и нормализация структуры импортируемых вопросов
+                            const sanitizedQuestions = item.questions
+                                .filter(q => q && typeof q.question === 'string' && Array.isArray(q.options) && q.options.length >= 2)
+                                .map(q => {
+                                    const cleanOptions = q.options.map(o => ({
+                                        text: String(o?.text || '').slice(0, 2000),
+                                        isCorrect: Boolean(o?.isCorrect)
+                                    }));
+                                    const correctCount = cleanOptions.filter(o => o.isCorrect).length;
+                                    return {
+                                        question: String(q.question).slice(0, 5000),
+                                        options: cleanOptions,
+                                        explanation: q.explanation ? String(q.explanation).slice(0, 5000) : '',
+                                        multiple: correctCount > 1
+                                    };
+                                })
+                                .filter(q => q.options.some(o => o.isCorrect));
+
+                            if (sanitizedQuestions.length > 0) {
+                                quizzes.unshift({
+                                    id: 'quiz-' + Date.now() + '-' + Math.random().toString(36).substr(2, 5),
+                                    title: String(item.title).slice(0, 200),
+                                    createdAt: Number(item.createdAt) || Date.now(),
+                                    bestScore: typeof item.bestScore === 'number' ? Math.min(100, Math.max(0, item.bestScore)) : null,
+                                    rawText: convertQuestionsToRawText(sanitizedQuestions),
+                                    questions: sanitizedQuestions
+                                });
+                                addedCount++;
+                            }
+                        }
+                    });
+
+                    if (addedCount > 0) {
+                        saveQuizzesToStorage();
+                        renderLibrary();
+                        showToast(`Импортировано тестов: ${addedCount}`, 'success');
+                    } else {
+                        showToast('В файле не найдено корректных тестов', 'error');
+                    }
+                } catch (err) {
+                    showToast('Ошибка чтения JSON файла', 'error');
+                }
+                event.target.value = '';
+            };
+            reader.readAsText(file);
+        }
+
+        function wipeAllSiteData() {
+            showConfirm(
+                'Полностью очистить все данные сайта?',
+                'Все сохранённые тесты, статистика рекордов и API-ключ будут безвозвратно удалены из памяти этого браузера.',
+                () => {
+                    localStorage.removeItem(STORAGE_KEY);
+                    localStorage.removeItem(API_KEY_STORAGE);
+                    sessionStorage.removeItem(API_KEY_STORAGE);
+                    quizzes = [];
+                    renderLibrary();
+                    updateApiKeyUI();
+                    showToast('Все данные и ключи полностью удалены из браузера', 'info');
+                }
+            );
+        }
+
+        /**
+         * ============================================================================
+         * ПАРСЕР ТЕКСТА И JSON В СТРУКТУРУ ВОПРОСОВ
+         * ============================================================================
+         */
+        function parseQuestionsText(input) {
+            const trimmed = (input || '').trim();
+            if (!trimmed) return { questions: [], warnings: [] };
+
+            // 1. Попытка распознать JSON, если строка начинается с '[' или '{'
+            if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+                try {
+                    const json = JSON.parse(trimmed);
+                    const arr = Array.isArray(json) ? json : (json.questions || []);
+                    const validQuestions = [];
+                    arr.forEach((q, idx) => {
+                        if (q.question && Array.isArray(q.options) && q.options.length >= 2) {
+                            const normalizedOptions = q.options.map(opt => {
+                                if (typeof opt === 'string') return { text: opt, isCorrect: false };
+                                return { text: String(opt.text || ''), isCorrect: Boolean(opt.isCorrect) };
+                            });
+                            // Если указан массив correctIndices
+                            if (Array.isArray(q.correctIndices)) {
+                                q.correctIndices.forEach(ci => {
+                                    if (normalizedOptions[ci]) normalizedOptions[ci].isCorrect = true;
+                                });
+                            }
+                            const correctCount = normalizedOptions.filter(o => o.isCorrect).length;
+                            if (correctCount > 0) {
+                                validQuestions.push({
+                                    question: String(q.question).trim(),
+                                    options: normalizedOptions,
+                                    explanation: q.explanation ? String(q.explanation).trim() : '',
+                                    multiple: correctCount > 1
+                                });
+                            }
+                        }
+                    });
+                    if (validQuestions.length > 0) {
+                        return { questions: validQuestions, warnings: [] };
+                    }
+                } catch (e) {
+                    // Если не валидный JSON, продолжаем как обычный текст
+                }
+            }
+
+            // 2. Текстовый парсер (блоки разделяются одной или несколькими пустыми строками)
+            const blocks = trimmed.split(/\r?\n\s*\r?\n/);
+            const questions = [];
+            const warnings = [];
+
+            blocks.forEach((block, blockIndex) => {
+                const lines = block.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+                if (lines.length === 0) return;
+
+                const questionLines = [];
+                const options = [];
+                const explanationLines = [];
+
+                lines.forEach(line => {
+                    if (/^[-−–]\s+/.test(line)) {
+                        options.push({
+                            text: line.replace(/^[-−–]\s+/, '').trim(),
+                            isCorrect: false
+                        });
+                    } else if (/^\+\s+/.test(line)) {
+                        options.push({
+                            text: line.replace(/^\+\s+/, '').trim(),
+                            isCorrect: true
+                        });
+                    } else if (/^\?\s*/.test(line)) {
+                        explanationLines.push(line.replace(/^\?\s*/, '').trim());
+                    } else {
+                        // Если варианты еще не начались, это текст вопроса (поддержка многострочных вопросов)
+                        if (options.length === 0 && explanationLines.length === 0) {
+                            questionLines.push(line);
+                        } else if (explanationLines.length > 0) {
+                            explanationLines.push(line);
+                        }
+                    }
+                });
+
+                const qText = questionLines.join('\n').trim();
+                const correctCount = options.filter(o => o.isCorrect).length;
+
+                if (!qText) {
+                    warnings.push(`Блок №${blockIndex + 1}: отсутствует текст вопроса.`);
+                    return;
+                }
+                if (options.length < 2) {
+                    warnings.push(`Вопрос «${qText.slice(0, 30)}...»: нужно минимум 2 варианта ответа.`);
+                    return;
+                }
+                if (correctCount === 0) {
+                    warnings.push(`Вопрос «${qText.slice(0, 30)}...»: не отмечен ни один правильный ответ (+).`);
+                    return;
+                }
+
+                questions.push({
+                    question: qText,
+                    options: options,
+                    explanation: explanationLines.join(' ').trim(),
+                    multiple: correctCount > 1
+                });
+            });
+
+            return { questions, warnings };
+        }
+
+        function convertQuestionsToRawText(questions) {
+            return questions.map(q => {
+                const opts = q.options.map(o => `${o.isCorrect ? '+' : '-'} ${o.text}`).join('\n');
+                const exp = q.explanation ? `\n? ${q.explanation}` : '';
+                return `${q.question}\n${opts}${exp}`;
+            }).join('\n\n');
+        }
+
+        /**
+         * ============================================================================
+         * РЕНДЕР БИБЛИОТЕКИ ТЕСТОВ
+         * ============================================================================
+         */
+        function renderLibrary() {
+            const grid = document.getElementById('quiz-grid');
+            const countEl = document.getElementById('library-count');
+            countEl.textContent = quizzes.length;
+
+            if (quizzes.length === 0) {
+                grid.innerHTML = `
+                    <div class="col-span-full bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 rounded-2xl p-10 text-center space-y-3">
+                        <div class="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 mx-auto flex items-center justify-center">
+                            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 13h6m-3-3v6m5 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                        </div>
+                        <h3 class="text-base font-bold text-slate-900 dark:text-white">Пока нет ни одного теста</h3>
+                        <p class="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">Нажмите «Создать новый тест», вставьте свои экзаменационные билеты и начните тренировку.</p>
+                        <button onclick="openEditor()" class="mt-2 inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold text-white bg-brand-600 hover:bg-brand-700 transition">Создать первый тест</button>
+                    </div>
+                `;
+                return;
+            }
+
+            grid.innerHTML = quizzes.map(quiz => {
+                const qCount = quiz.questions.length;
+                const bestBadge = quiz.bestScore !== null && quiz.bestScore !== undefined
+                    ? `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold ${quiz.bestScore >= 80 ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300' : 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'}">Рекорд: ${quiz.bestScore}%</span>`
+                    : `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400">Не пройден</span>`;
+
+                return `
+                    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm hover:shadow-md hover:border-brand-500/40 transition flex flex-col justify-between gap-5">
+                        <div class="space-y-2.5">
+                            <div class="flex items-start justify-between gap-2">
+                                <h3 class="font-bold text-base sm:text-lg text-slate-900 dark:text-white leading-snug line-clamp-2">${escapeHTML(quiz.title)}</h3>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                                <span class="font-semibold text-slate-700 dark:text-slate-300">${qCount} ${pluralizeQuestions(qCount)}</span>
+                                <span>•</span>
+                                ${bestBadge}
+                            </div>
+                        </div>
+
+                        <div class="flex items-center gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+                            <button onclick="openLaunchModal('${quiz.id}')" class="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-white bg-brand-600 hover:bg-brand-700 transition shadow-sm">
+                                <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd"/></svg>
+                                Запустить
+                            </button>
+                            <button onclick="openEditor('${quiz.id}')" title="Редактировать" class="p-2.5 rounded-xl text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                            </button>
+                            <button onclick="deleteQuiz('${quiz.id}')" title="Удалить" class="p-2.5 rounded-xl text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400 transition">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function pluralizeQuestions(n) {
+            const mod10 = n % 10;
+            const mod100 = n % 100;
+            if (mod10 === 1 && mod100 !== 11) return 'вопрос';
+            if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return 'вопроса';
+            return 'вопросов';
+        }
+
+        function deleteQuiz(id) {
+            const quiz = quizzes.find(q => q.id === id);
+            if (!quiz) return;
+            showConfirm(
+                'Удалить набор тестов?',
+                `Набор «${quiz.title}» будет безвозвратно удален из памяти браузера.`,
+                () => {
+                    quizzes = quizzes.filter(q => q.id !== id);
+                    saveQuizzesToStorage();
+                    renderLibrary();
+                    showToast('Тест удален', 'info');
+                }
+            );
+        }
+
+        /**
+         * ============================================================================
+         * РЕДАКТОР ТЕСТОВ
+         * ============================================================================
+         */
+        function openEditor(quizId = null) {
+            editingQuizId = quizId;
+            const titleInput = document.getElementById('editor-title');
+            const rawInput = document.getElementById('editor-raw-input');
+            const pageTitle = document.getElementById('editor-page-title');
+
+            if (quizId) {
+                const quiz = quizzes.find(q => q.id === quizId);
+                if (!quiz) return;
+                pageTitle.textContent = 'Редактирование теста';
+                titleInput.value = quiz.title;
+                rawInput.value = quiz.rawText || convertQuestionsToRawText(quiz.questions);
+            } else {
+                pageTitle.textContent = 'Создание нового теста';
+                titleInput.value = '';
+                rawInput.value = '';
+            }
+
+            handleLiveParse();
+            navigateTo('editor');
+        }
+
+        function handleLiveParse() {
+            const raw = document.getElementById('editor-raw-input').value;
+            const { questions, warnings } = parseQuestionsText(raw);
+
+            document.getElementById('parsed-count').textContent = questions.length;
+            const warnBox = document.getElementById('parse-warnings');
+            if (warnings.length > 0) {
+                warnBox.classList.remove('hidden');
+                warnBox.innerHTML = warnings.slice(0, 3).map(w => `<div>⚠️ ${escapeHTML(w)}</div>`).join('');
+            } else {
+                warnBox.classList.add('hidden');
+                warnBox.innerHTML = '';
+            }
+        }
+
+        function insertSyntaxExample() {
+            const rawInput = document.getElementById('editor-raw-input');
+            const sample = `Какой гормон секретируется бета-клетками островков Лангерганса?
+- Глюкагон
++ Инсулин
+- Соматостатин
+? Инсулин снижает уровень глюкозы в крови, стимулируя ее транспорт в мышечную и жировую ткани.
+
+Какие структуры относятся к центральной нервной системе? (несколько ответов)
++ Головной мозг
+- Черепные нервы
++ Спинной мозг
+- Спинномозговые ганглии`;
+
+            rawInput.value = rawInput.value.trim()
+                ? rawInput.value.trim() + '\n\n' + sample
+                : sample;
+            handleLiveParse();
+            showToast('Пример добавлен в редактор', 'info');
+        }
+
+        function clearEditorText() {
+            document.getElementById('editor-raw-input').value = '';
+            handleLiveParse();
+        }
+
+        function saveQuiz(andStart = false) {
+            const title = document.getElementById('editor-title').value.trim();
+            const rawText = document.getElementById('editor-raw-input').value;
+
+            if (!title) {
+                showToast('Введите название теста', 'error');
+                document.getElementById('editor-title').focus();
+                return;
+            }
+
+            const { questions } = parseQuestionsText(rawText);
+            if (questions.length === 0) {
+                showToast('Добавьте хотя бы один корректный вопрос с вариантами ответа', 'error');
+                return;
+            }
+
+            let targetId = editingQuizId;
+
+            if (editingQuizId) {
+                const idx = quizzes.findIndex(q => q.id === editingQuizId);
+                if (idx !== -1) {
+                    quizzes[idx] = {
+                        ...quizzes[idx],
+                        title,
+                        rawText,
+                        questions
+                    };
+                }
+            } else {
+                targetId = 'quiz-' + Date.now();
+                quizzes.unshift({
+                    id: targetId,
+                    title,
+                    createdAt: Date.now(),
+                    bestScore: null,
+                    rawText,
+                    questions
+                });
+            }
+
+            saveQuizzesToStorage();
+            renderLibrary();
+            showToast('Тест успешно сохранен', 'success');
+
+            if (andStart) {
+                openLaunchModal(targetId);
+            } else {
+                navigateTo('library');
+            }
+        }
+
+        /**
+         * ============================================================================
+         * НАСТРОЙКА И ЗАПУСК СЕССИИ КВИЗА
+         * ============================================================================
+         */
+        function openLaunchModal(quizId) {
+            const quiz = quizzes.find(q => q.id === quizId);
+            if (!quiz) return;
+            pendingLaunchQuizId = quizId;
+            document.getElementById('launch-quiz-title').textContent = `${quiz.title} (${quiz.questions.length} вопр.)`;
+            const modal = document.getElementById('launch-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeLaunchModal() {
+            const modal = document.getElementById('launch-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function shuffleArray(arr) {
+            const copy = [...arr];
+            for (let i = copy.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [copy[i], copy[j]] = [copy[j], copy[i]];
+            }
+            return copy;
+        }
+
+        function confirmStartQuiz() {
+            const quiz = quizzes.find(q => q.id === pendingLaunchQuizId);
+            if (!quiz) return;
+
+            const shuffleQ = document.getElementById('opt-shuffle-q').checked;
+            const shuffleA = document.getElementById('opt-shuffle-a').checked;
+            const instantCheck = document.getElementById('opt-instant-check').checked;
+
+            closeLaunchModal();
+            startQuizSession(quiz.id, quiz.title, quiz.questions, {
+                shuffleQ,
+                shuffleA,
+                instantCheck,
+                isMistakesMode: false
+            });
+        }
+
+        function startQuizSession(quizId, title, sourceQuestions, opts) {
+            // Глубокое копирование и перемешивание вопросов/ответов
+            let preparedQuestions = sourceQuestions.map(q => ({
+                question: q.question,
+                explanation: q.explanation,
+                multiple: q.multiple,
+                options: opts.shuffleA ? shuffleArray(q.options.map(o => ({ ...o }))) : q.options.map(o => ({ ...o }))
+            }));
+
+            if (opts.shuffleQ) {
+                preparedQuestions = shuffleArray(preparedQuestions);
+            }
+
+            activeSession = {
+                quizId,
+                quizTitle: title,
+                isMistakesMode: Boolean(opts.isMistakesMode),
+                questions: preparedQuestions,
+                currentIndex: 0,
+                userAnswers: preparedQuestions.map(() => []),
+                revealedFlags: preparedQuestions.map(() => false),
+                instantCheck: Boolean(opts.instantCheck),
+                startTime: Date.now(),
+                endTime: null
+            };
+
+            document.getElementById('quiz-active-title').textContent = title;
+            const modeBadge = document.getElementById('quiz-mode-badge');
+            modeBadge.classList.toggle('hidden', !activeSession.isMistakesMode);
+
+            navigateTo('quiz');
+            renderCurrentQuestion();
+        }
+
+        /**
+         * ============================================================================
+         * ПРОХОЖДЕНИЕ КВИЗА И ЛОГИКА ПОДСКАЗОК
+         * ============================================================================
+         */
+        function renderCurrentQuestion() {
+            const idx = activeSession.currentIndex;
+            const total = activeSession.questions.length;
+            const q = activeSession.questions[idx];
+            const selectedIndices = activeSession.userAnswers[idx];
+            const isRevealed = activeSession.revealedFlags[idx];
+
+            // Обновление верхней панели и прогресс-бара
+            document.getElementById('quiz-current-num').textContent = idx + 1;
+            document.getElementById('quiz-total-num').textContent = total;
+            const progressPct = Math.round(((idx + 1) / total) * 100);
+            document.getElementById('quiz-progress-bar').style.width = `${progressPct}%`;
+
+            // Бейдж типа вопроса и текст
+            const typeBadge = document.getElementById('question-type-badge');
+            typeBadge.textContent = q.multiple ? 'Несколько вариантов ответа' : 'Один вариант ответа';
+            typeBadge.className = q.multiple
+                ? 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                : 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300';
+
+            document.getElementById('question-text').textContent = q.question;
+
+            // Рендер вариантов ответа
+            const optionsContainer = document.getElementById('options-container');
+            optionsContainer.innerHTML = q.options.map((opt, optIdx) => {
+                const isSelected = selectedIndices.includes(optIdx);
+
+                // Определение визуального стиля карточки
+                let cardClasses = 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/60 hover:border-brand-500/60 hover:bg-white dark:hover:bg-slate-900';
+                let markerClasses = 'border-slate-300 dark:border-slate-600 text-transparent';
+                let statusBadge = '';
+
+                if (isRevealed) {
+                    if (opt.isCorrect && isSelected) {
+                        // Правильный и выбран пользователем
+                        cardClasses = 'border-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/40 dark:border-emerald-600';
+                        markerClasses = 'border-emerald-600 bg-emerald-600 text-white';
+                        statusBadge = '<span class="text-xs font-bold text-emerald-700 dark:text-emerald-400 shrink-0">Верно</span>';
+                    } else if (opt.isCorrect && !isSelected) {
+                        // Правильный, но не выбран (подсветка подсказки)
+                        cardClasses = 'border-emerald-400 bg-emerald-50/40 dark:bg-emerald-950/20 dark:border-emerald-700 border-dashed';
+                        markerClasses = 'border-emerald-500 text-emerald-600';
+                        statusBadge = '<span class="text-xs font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">Правильный ответ</span>';
+                    } else if (!opt.isCorrect && isSelected) {
+                        // Ошибочно выбран пользователем
+                        cardClasses = 'border-rose-500 bg-rose-50/80 dark:bg-rose-950/40 dark:border-rose-600';
+                        markerClasses = 'border-rose-600 bg-rose-600 text-white';
+                        statusBadge = '<span class="text-xs font-bold text-rose-600 dark:text-rose-400 shrink-0">Ошибка</span>';
+                    } else {
+                        cardClasses = 'border-slate-200/60 dark:border-slate-800/60 opacity-60';
+                    }
+                } else if (isSelected) {
+                    cardClasses = 'border-brand-600 bg-brand-50/60 dark:bg-brand-950/30 dark:border-brand-500 ring-1 ring-brand-600/20';
+                    markerClasses = 'border-brand-600 bg-brand-600 text-white';
+                }
+
+                const shapeClass = q.multiple ? 'rounded-md' : 'rounded-full';
+                const iconSVG = (!opt.isCorrect && isSelected && isRevealed)
+                    ? '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M6 18L18 6M6 6l12 12"/></svg>'
+                    : '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>';
+
+                return `
+                    <button type="button" onclick="selectOption(${optIdx})" class="w-full text-left p-4 rounded-xl border transition-all flex items-center gap-3.5 cursor-pointer ${cardClasses}">
+                        <span class="w-5 h-5 ${shapeClass} border flex items-center justify-center shrink-0 transition ${markerClasses}">
+                            ${iconSVG}
+                        </span>
+                        <span class="flex-1 text-sm sm:text-base font-medium text-slate-800 dark:text-slate-100 leading-snug">${escapeHTML(opt.text)}</span>
+                        ${statusBadge}
+                    </button>
+                `;
+            }).join('');
+
+            // Блок пояснения
+            const hintBox = document.getElementById('hint-box');
+            const hintText = document.getElementById('hint-explanation-text');
+            if (isRevealed) {
+                hintBox.classList.remove('hidden');
+                if (q.explanation) {
+                    hintText.textContent = q.explanation;
+                } else {
+                    const correctLabels = q.options.filter(o => o.isCorrect).map(o => o.text).join('; ');
+                    hintText.textContent = `Правильный ответ: ${correctLabels}`;
+                }
+            } else {
+                hintBox.classList.add('hidden');
+            }
+
+            // Кнопка «Показать ответ»
+            const btnShow = document.getElementById('btn-show-answer');
+            btnShow.disabled = isRevealed;
+            btnShow.classList.toggle('opacity-50', isRevealed);
+
+            // Кнопки Назад / Далее / Завершить
+            document.getElementById('btn-prev-q').disabled = idx === 0;
+            const nextBtn = document.getElementById('btn-next-q');
+            if (idx === total - 1) {
+                nextBtn.textContent = 'Завершить тест';
+                nextBtn.className = 'px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm shadow-emerald-600/20 transition';
+            } else {
+                nextBtn.textContent = 'Следующий вопрос';
+                nextBtn.className = 'px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-brand-600 hover:bg-brand-700 shadow-sm shadow-brand-600/20 transition';
+            }
+
+            renderNavGrid();
+        }
+
+        function selectOption(optIdx) {
+            const idx = activeSession.currentIndex;
+            // Если ответ уже раскрыт кнопкой подсказки, блокируем изменение выбора на этом вопросе
+            if (activeSession.revealedFlags[idx]) return;
+
+            const q = activeSession.questions[idx];
+            let currentSelection = [...activeSession.userAnswers[idx]];
+
+            if (q.multiple) {
+                if (currentSelection.includes(optIdx)) {
+                    currentSelection = currentSelection.filter(i => i !== optIdx);
+                } else {
+                    currentSelection.push(optIdx);
+                }
+            } else {
+                currentSelection = [optIdx];
+            }
+
+            activeSession.userAnswers[idx] = currentSelection;
+
+            // Если включена опция мгновенной проверки для одиночного выбора
+            if (activeSession.instantCheck && !q.multiple) {
+                activeSession.revealedFlags[idx] = true;
+            }
+
+            renderCurrentQuestion();
+        }
+
+        function revealCurrentAnswer() {
+            const idx = activeSession.currentIndex;
+            activeSession.revealedFlags[idx] = true;
+            renderCurrentQuestion();
+        }
+
+        function prevQuestion() {
+            if (activeSession.currentIndex > 0) {
+                activeSession.currentIndex--;
+                renderCurrentQuestion();
+            }
+        }
+
+        function nextQuestion() {
+            if (activeSession.currentIndex < activeSession.questions.length - 1) {
+                activeSession.currentIndex++;
+                renderCurrentQuestion();
+            } else {
+                finishQuiz();
+            }
+        }
+
+        function jumpToQuestion(index) {
+            activeSession.currentIndex = index;
+            renderCurrentQuestion();
+        }
+
+        function renderNavGrid() {
+            const grid = document.getElementById('question-nav-grid');
+            grid.innerHTML = activeSession.questions.map((q, i) => {
+                const isCurrent = i === activeSession.currentIndex;
+                const isAnswered = activeSession.userAnswers[i].length > 0;
+                const isRevealed = activeSession.revealedFlags[i];
+
+                let style = 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-transparent';
+                if (isRevealed) {
+                    const correct = isQuestionCorrect(q, activeSession.userAnswers[i]);
+                    style = correct
+                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800'
+                        : 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 border-rose-300 dark:border-rose-800';
+                } else if (isAnswered) {
+                    style = 'bg-brand-100 text-brand-800 dark:bg-brand-900/50 dark:text-brand-300 border-brand-300 dark:border-brand-700';
+                }
+
+                if (isCurrent) {
+                    style += ' ring-2 ring-brand-500 font-bold';
+                }
+
+                return `
+                    <button onclick="jumpToQuestion(${i})" class="w-8 h-8 rounded-lg border text-xs font-medium flex items-center justify-center transition ${style}">
+                        ${i + 1}
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function exitQuizPrompt() {
+            showConfirm(
+                'Прервать выполнение теста?',
+                'Текущий прогресс сессии не будет сохранен.',
+                () => navigateTo('library')
+            );
+        }
+
+        /**
+         * ============================================================================
+         * ПОДСЧЕТ РЕЗУЛЬТАТОВ И РАБОТА НАД ОШИБКАМИ
+         * ============================================================================
+         */
+        function isQuestionCorrect(question, userSelectedIndices) {
+            const correctIndices = question.options
+                .map((opt, idx) => opt.isCorrect ? idx : -1)
+                .filter(idx => idx !== -1);
+
+            if (correctIndices.length !== userSelectedIndices.length) return false;
+            return correctIndices.every(ci => userSelectedIndices.includes(ci));
+        }
+
+        function finishQuiz() {
+            activeSession.endTime = Date.now();
+            const total = activeSession.questions.length;
+            let correctCount = 0;
+
+            activeSession.questions.forEach((q, idx) => {
+                if (isQuestionCorrect(q, activeSession.userAnswers[idx])) {
+                    correctCount++;
+                }
+            });
+
+            const percent = Math.round((correctCount / total) * 100);
+            const mistakesCount = total - correctCount;
+
+            // Обновляем лучший результат в библиотеке, если это был полный тест
+            if (!activeSession.isMistakesMode && activeSession.quizId) {
+                const quizIdx = quizzes.findIndex(q => q.id === activeSession.quizId);
+                if (quizIdx !== -1) {
+                    const prevBest = quizzes[quizIdx].bestScore;
+                    if (prevBest === null || prevBest === undefined || percent > prevBest) {
+                        quizzes[quizIdx].bestScore = percent;
+                        saveQuizzesToStorage();
+                        renderLibrary();
+                    }
+                }
+            }
+
+            // Заполняем сводку результатов
+            document.getElementById('res-quiz-title').textContent = activeSession.quizTitle;
+            document.getElementById('res-percent').textContent = `${percent}%`;
+            document.getElementById('res-score').textContent = `${correctCount} / ${total}`;
+
+            const elapsedSec = Math.max(1, Math.floor((activeSession.endTime - activeSession.startTime) / 1000));
+            const mins = String(Math.floor(elapsedSec / 60)).padStart(2, '0');
+            const secs = String(elapsedSec % 60).padStart(2, '0');
+            document.getElementById('res-time').textContent = `${mins}:${secs}`;
+
+            // Кнопка «Пройти заново только ошибки»
+            const retryMistakesBtn = document.getElementById('btn-retry-mistakes');
+            document.getElementById('mistakes-count-btn').textContent = mistakesCount;
+            if (mistakesCount > 0) {
+                retryMistakesBtn.classList.remove('hidden');
+            } else {
+                retryMistakesBtn.classList.add('hidden');
+            }
+
+            currentResultFilter = 'all';
+            updateResultFilterButtons();
+            renderResultsReview();
+            navigateTo('results');
+        }
+
+        function setResultFilter(filter) {
+            currentResultFilter = filter;
+            updateResultFilterButtons();
+            renderResultsReview();
+        }
+
+        function updateResultFilterButtons() {
+            const allBtn = document.getElementById('filter-all-btn');
+            const misBtn = document.getElementById('filter-mistakes-btn');
+            const activeStyle = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm transition';
+            const inactiveStyle = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition';
+
+            allBtn.className = currentResultFilter === 'all' ? activeStyle : inactiveStyle;
+            misBtn.className = currentResultFilter === 'mistakes' ? activeStyle : inactiveStyle;
+        }
+
+        function renderResultsReview() {
+            const container = document.getElementById('results-review-list');
+            const items = activeSession.questions.map((q, idx) => {
+                const userSel = activeSession.userAnswers[idx];
+                const isCorrect = isQuestionCorrect(q, userSel);
+                return { q, idx, userSel, isCorrect };
+            }).filter(item => currentResultFilter === 'all' || !item.isCorrect);
+
+            if (items.length === 0) {
+                container.innerHTML = `
+                    <div class="bg-white dark:bg-slate-900 p-8 rounded-2xl border border-slate-200 dark:border-slate-800 text-center">
+                        <p class="text-sm font-medium text-emerald-600 dark:text-emerald-400">Ошибок нет — отличный результат!</p>
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = items.map(({ q, idx, userSel, isCorrect }) => {
+                const headerBadge = isCorrect
+                    ? '<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">Верно</span>'
+                    : '<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300">Ошибка</span>';
+
+                const optionsHTML = q.options.map((opt, optIdx) => {
+                    const wasChosen = userSel.includes(optIdx);
+                    let rowClass = 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 text-slate-700 dark:text-slate-300';
+                    let icon = '<span class="w-4 h-4 rounded-full border border-slate-300 dark:border-slate-600 shrink-0"></span>';
+                    let note = '';
+
+                    if (opt.isCorrect) {
+                        rowClass = 'border-emerald-500/70 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-900 dark:text-emerald-200 font-medium';
+                        icon = '<span class="w-4 h-4 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg></span>';
+                        note = wasChosen ? '<span class="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">Ваш ответ (верно)</span>' : '<span class="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">Правильный ответ</span>';
+                    } else if (wasChosen) {
+                        rowClass = 'border-rose-500/70 bg-rose-50/70 dark:bg-rose-950/30 text-rose-900 dark:text-rose-200 font-medium';
+                        icon = '<span class="w-4 h-4 rounded-full bg-rose-600 text-white flex items-center justify-center shrink-0"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M6 18L18 6M6 6l12 12"/></svg></span>';
+                        note = '<span class="text-[11px] font-semibold text-rose-600 dark:text-rose-400">Ваш выбор</span>';
+                    }
+
+                    return `
+                        <div class="p-3 rounded-xl border text-sm flex items-center justify-between gap-3 ${rowClass}">
+                            <div class="flex items-center gap-2.5">
+                                ${icon}
+                                <span>${escapeHTML(opt.text)}</span>
+                            </div>
+                            ${note}
+                        </div>
+                    `;
+                }).join('');
+
+                const explanationHTML = q.explanation ? `
+                    <div class="mt-3 p-3.5 rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/70 dark:border-sky-800/50 text-xs sm:text-sm text-slate-700 dark:text-slate-300">
+                        <strong class="text-sky-700 dark:text-sky-400">Пояснение:</strong> ${escapeHTML(q.explanation)}
+                    </div>
+                ` : '';
+
+                const aiExplainReviewHTML = `
+                    <div id="review-ai-box-${idx}" class="hidden mt-2 p-3.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-800/50 text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed"></div>
+                    <div class="pt-1">
+                        <button type="button" id="btn-review-ai-${idx}" onclick="explainReviewQuestionWithAI(${idx})" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/80 dark:border-indigo-800/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                            Разобрать с ИИ
+                        </button>
+                    </div>
+                `;
+
+                return `
+                    <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border ${isCorrect ? 'border-slate-200 dark:border-slate-800' : 'border-rose-200 dark:border-rose-900/60'} shadow-sm space-y-3.5">
+                        <div class="flex items-start justify-between gap-3">
+                            <div class="text-xs font-semibold text-slate-400">Вопрос №${idx + 1}</div>
+                            ${headerBadge}
+                        </div>
+                        <p class="font-semibold text-slate-900 dark:text-white text-base leading-snug whitespace-pre-line">${escapeHTML(q.question)}</p>
+                        <div class="space-y-2">${optionsHTML}</div>
+                        ${explanationHTML}
+                        ${aiExplainReviewHTML}
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function retryMistakesOnly() {
+            const mistakeQuestions = activeSession.questions.filter((q, idx) => !isQuestionCorrect(q, activeSession.userAnswers[idx]));
+            if (mistakeQuestions.length === 0) return;
+
+            startQuizSession(activeSession.quizId, activeSession.quizTitle, mistakeQuestions, {
+                shuffleQ: true,
+                shuffleA: true,
+                instantCheck: activeSession.instantCheck,
+                isMistakesMode: true
+            });
+        }
+
+        function retryFullQuiz() {
+            const originalQuiz = quizzes.find(q => q.id === activeSession.quizId);
+            const questionsToUse = originalQuiz ? originalQuiz.questions : activeSession.questions;
+            const titleToUse = originalQuiz ? originalQuiz.title : activeSession.quizTitle;
+
+            startQuizSession(activeSession.quizId, titleToUse, questionsToUse, {
+                shuffleQ: true,
+                shuffleA: true,
+                instantCheck: activeSession.instantCheck,
+                isMistakesMode: false
+            });
+        }
+
+        /**
+         * ============================================================================
+         * МОДУЛЬ GEMINI AI: УПРАВЛЕНИЕ API-КЛЮЧОМ, ПАРСИНГ ДОКУМЕНТОВ И ПОЯСНЕНИЯ
+         * ============================================================================
+         */
+        function getSavedApiKey() {
+            const sessionKey = (sessionStorage.getItem(API_KEY_STORAGE) || '').trim();
+            if (sessionKey) return sessionKey;
+            return (localStorage.getItem(API_KEY_STORAGE) || '').trim();
+        }
+
+        function updateApiKeyUI() {
+            const key = getSavedApiKey();
+            const isSessionOnly = Boolean((sessionStorage.getItem(API_KEY_STORAGE) || '').trim());
+            const headerDot = document.getElementById('api-key-indicator');
+            const statusBtn = document.getElementById('ai-key-status-btn');
+            const statusDot = document.getElementById('ai-key-dot');
+            const statusText = document.getElementById('ai-key-status-text');
+
+            if (key) {
+                if (headerDot) {
+                    headerDot.classList.remove('bg-amber-500');
+                    headerDot.classList.add('bg-emerald-500');
+                }
+                if (statusBtn) {
+                    statusBtn.className = 'inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 transition self-start sm:self-auto';
+                    statusDot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+                    statusText.textContent = isSessionOnly ? 'API-ключ (до закрытия вкладки)' : 'API-ключ подключен';
+                }
+            } else {
+                if (headerDot) {
+                    headerDot.classList.remove('bg-emerald-500');
+                    headerDot.classList.add('bg-amber-500');
+                }
+                if (statusBtn) {
+                    statusBtn.className = 'inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 hover:bg-amber-100 transition self-start sm:self-auto';
+                    statusDot.className = 'w-2 h-2 rounded-full bg-amber-500 animate-pulse';
+                    statusText.textContent = 'Указать Gemini API Key';
+                }
+            }
+        }
+
+        function openApiKeyModal() {
+            const input = document.getElementById('gemini-api-key-input');
+            const sessionCheckbox = document.getElementById('gemini-api-key-session-only');
+            input.value = getSavedApiKey();
+            input.type = 'password';
+            sessionCheckbox.checked = Boolean((sessionStorage.getItem(API_KEY_STORAGE) || '').trim());
+            const modal = document.getElementById('apikey-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeApiKeyModal() {
+            const modal = document.getElementById('apikey-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function toggleApiKeyVisibility() {
+            const input = document.getElementById('gemini-api-key-input');
+            input.type = input.type === 'password' ? 'text' : 'password';
+        }
+
+        function saveApiKey() {
+            const val = document.getElementById('gemini-api-key-input').value.trim();
+            const sessionOnly = document.getElementById('gemini-api-key-session-only').checked;
+
+            if (!val) {
+                showToast('Введите API-ключ или нажмите «Удалить ключ»', 'error');
+                return;
+            }
+
+            if (sessionOnly) {
+                localStorage.removeItem(API_KEY_STORAGE);
+                sessionStorage.setItem(API_KEY_STORAGE, val);
+                showToast('Ключ сохранён только для текущей вкладки', 'success');
+            } else {
+                sessionStorage.removeItem(API_KEY_STORAGE);
+                localStorage.setItem(API_KEY_STORAGE, val);
+                showToast('Ключ Gemini API сохранён в браузере', 'success');
+            }
+
+            updateApiKeyUI();
+            closeApiKeyModal();
+        }
+
+        function clearApiKey() {
+            localStorage.removeItem(API_KEY_STORAGE);
+            sessionStorage.removeItem(API_KEY_STORAGE);
+            document.getElementById('gemini-api-key-input').value = '';
+            updateApiKeyUI();
+            closeApiKeyModal();
+            showToast('API-ключ удалён из памяти браузера', 'info');
+        }
+
+        // Обработка выбора и перетаскивания файлов для ИИ
+        function handleDragOver(e) {
+            e.preventDefault();
+            document.getElementById('ai-dropzone').classList.add('border-indigo-500', 'bg-indigo-50/40', 'dark:bg-indigo-950/30');
+        }
+
+        function handleDragLeave(e) {
+            e.preventDefault();
+            document.getElementById('ai-dropzone').classList.remove('border-indigo-500', 'bg-indigo-50/40', 'dark:bg-indigo-950/30');
+        }
+
+        function handleFileDrop(e) {
+            e.preventDefault();
+            handleDragLeave(e);
+            if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+                setSelectedAiFile(e.dataTransfer.files[0]);
+            }
+        }
+
+        function handleAiFileSelect(e) {
+            if (e.target.files && e.target.files[0]) {
+                setSelectedAiFile(e.target.files[0]);
+            }
+        }
+
+        function setSelectedAiFile(file) {
+            selectedAiFile = file;
+            const ext = (file.name.split('.').pop() || 'FILE').toUpperCase();
+            const sizeKB = Math.max(1, Math.round(file.size / 1024));
+
+            document.getElementById('ai-file-ext').textContent = ext;
+            document.getElementById('ai-file-name').textContent = file.name;
+            document.getElementById('ai-file-meta').textContent = `${sizeKB} КБ • Готов к распознаванию`;
+            document.getElementById('ai-selected-file-card').classList.remove('hidden');
+        }
+
+        function clearAiFile() {
+            selectedAiFile = null;
+            document.getElementById('ai-file-input').value = '';
+            document.getElementById('ai-selected-file-card').classList.add('hidden');
+        }
+
+        function appendAiPreset(text) {
+            const input = document.getElementById('ai-custom-prompt');
+            const current = input.value.trim();
+            if (!current) {
+                input.value = text;
+            } else if (!current.includes(text)) {
+                input.value = `${current} ${text}`;
+            }
+            input.focus();
+        }
+
+        function fileToBase64(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => {
+                    const result = reader.result;
+                    const base64 = result.split(',')[1];
+                    resolve(base64);
+                };
+                reader.onerror = reject;
+                reader.readAsDataURL(file);
+            });
+        }
+
+        // Вызов Gemini API с экспоненциальной задержкой при временных сбоях
+        async function callGeminiAPI(payload, apiKey) {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`;
+            const delays = [1000, 2000, 4000];
+
+            for (let attempt = 0; attempt <= delays.length; attempt++) {
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                if (response.ok) {
+                    return await response.json();
+                }
+
+                const errData = await response.json().catch(() => ({}));
+                const errMsg = errData?.error?.message || `Ошибка HTTP ${response.status}`;
+
+                if ((response.status === 429 || response.status >= 500) && attempt < delays.length) {
+                    await new Promise(r => setTimeout(r, delays[attempt]));
+                    continue;
+                }
+                throw new Error(errMsg);
+            }
+        }
+
+        async function runAiDocumentExtraction() {
+            const apiKey = getSavedApiKey();
+            if (!apiKey) {
+                showToast('Сначала укажите ваш Gemini API Key', 'error');
+                openApiKeyModal();
+                return;
+            }
+
+            const rawText = document.getElementById('ai-raw-text-input').value.trim();
+            const userHint = document.getElementById('ai-custom-prompt').value.trim();
+
+            if (!selectedAiFile && !rawText) {
+                showToast('Загрузите файл или вставьте текст с вопросами', 'error');
+                return;
+            }
+
+            const btn = document.getElementById('btn-run-ai-extract');
+            const icon = document.getElementById('ai-btn-icon');
+            const spinner = document.getElementById('ai-btn-spinner');
+            const label = document.getElementById('ai-btn-label');
+
+            btn.disabled = true;
+            icon.classList.add('hidden');
+            spinner.classList.remove('hidden');
+            label.textContent = 'Анализирую документ с помощью Gemini...';
+
+            try {
+                const parts = [];
+                let suggestedTitle = 'Новый тест из документа';
+
+                // Обработка прикрепленного файла
+                if (selectedAiFile) {
+                    suggestedTitle = selectedAiFile.name.replace(/\.[^/.]+$/, '');
+                    const fileNameLower = selectedAiFile.name.toLowerCase();
+
+                    if (fileNameLower.endsWith('.docx')) {
+                        // Конвертируем DOCX в HTML, чтобы сохранить <strong>, <em>, <u> для определения правильных ответов
+                        const arrayBuffer = await selectedAiFile.arrayBuffer();
+                        const result = await mammoth.convertToHtml({ arrayBuffer });
+                        parts.push({
+                            text: `Содержимое Word-документа (в HTML-разметке, где <strong>/<b> обозначают жирный шрифт, <em>/<i> — курсив, <u> — подчеркивание):\n\n${result.value}`
+                        });
+                    } else if (fileNameLower.endsWith('.txt') || fileNameLower.endsWith('.md')) {
+                        const textContent = await selectedAiFile.text();
+                        parts.push({ text: `Содержимое текстового файла:\n\n${textContent}` });
+                    } else {
+                        // PDF или изображения (PNG, JPG, WEBP) отправляем нативно в Base64
+                        const base64Data = await fileToBase64(selectedAiFile);
+                        let mimeType = selectedAiFile.type;
+                        if (!mimeType) {
+                            if (fileNameLower.endsWith('.pdf')) mimeType = 'application/pdf';
+                            else if (fileNameLower.endsWith('.png')) mimeType = 'image/png';
+                            else mimeType = 'image/jpeg';
+                        }
+                        parts.push({
+                            inlineData: {
+                                mimeType,
+                                data: base64Data
+                            }
+                        });
+                    }
+                }
+
+                if (rawText) {
+                    parts.push({ text: `Дополнительный текст от пользователя:\n\n${rawText}` });
+                }
+
+                const systemInstruction = `Ты — точный академический парсер экзаменационных тестов. Твоя задача: извлечь из переданного документа или текста все тестовые вопросы, варианты ответов и определить правильные ответы.
+Правила анализа:
+1. Внимательно ищи признаки правильных ответов: жирный шрифт (<strong>, <b>), выделение цветом, подчеркивание, символы (+, *, ✓, [x]), буквенные/цифровые ключи в конце документа или пометки в тексте.
+2. Если пользователь дал особое указание о том, как отмечены ответы, строго следуй ему.
+3. Очищай текст вариантов ответов от лишних маркеров вроде "+", "*", "✓", но сохраняй суть ответа.
+4. Поле correctIndexes содержит массив индексов правильных вариантов (начиная с 0). Если правильных ответов несколько, укажи все их индексы.
+5. Если в документе есть пояснение к ответу — включи его в explanation. Если пояснения нет, но ответ очевиден из контекста, можешь оставить explanation пустым или добавить 1 краткое предложение по делу.`;
+
+                const userPromptText = userHint
+                    ? `Извлеки все вопросы и ответы из материалов. Особое указание пользователя: ${userHint}`
+                    : 'Извлеки все экзаменационные вопросы, варианты ответов и определи правильные ответы из предоставленных материалов.';
+
+                parts.push({ text: userPromptText });
+
+                const payload = {
+                    systemInstruction: { parts: [{ text: systemInstruction }] },
+                    contents: [{ role: 'user', parts }],
+                    generationConfig: {
+                        responseMimeType: 'application/json',
+                        responseSchema: {
+                            type: 'OBJECT',
+                            properties: {
+                                suggestedQuizTitle: {
+                                    type: 'STRING',
+                                    description: 'Краткое название темы теста на основе содержимого документа'
+                                },
+                                questions: {
+                                    type: 'ARRAY',
+                                    items: {
+                                        type: 'OBJECT',
+                                        properties: {
+                                            question: { type: 'STRING' },
+                                            options: {
+                                                type: 'ARRAY',
+                                                items: { type: 'STRING' }
+                                            },
+                                            correctIndexes: {
+                                                type: 'ARRAY',
+                                                items: { type: 'INTEGER' }
+                                            },
+                                            explanation: { type: 'STRING' }
+                                        },
+                                        required: ['question', 'options', 'correctIndexes']
+                                    }
+                                }
+                            },
+                            required: ['questions']
+                        }
+                    }
+                };
+
+                const apiResult = await callGeminiAPI(payload, apiKey);
+                const jsonText = apiResult?.candidates?.[0]?.content?.parts?.[0]?.text;
+                if (!jsonText) {
+                    throw new Error('Модель вернула пустой ответ. Попробуйте уточнить запрос.');
+                }
+
+                const parsed = JSON.parse(jsonText);
+                const extractedList = Array.isArray(parsed.questions) ? parsed.questions : [];
+
+                if (extractedList.length === 0) {
+                    throw new Error('Не удалось найти тестовые вопросы в этом документе.');
+                }
+
+                // Преобразуем JSON-ответ Gemini в наш удобный текстовый синтаксис (+ / - / ?) для проверки в редакторе
+                const formattedBlocks = extractedList.map(item => {
+                    const correctSet = new Set(item.correctIndexes || []);
+                    const optsLines = (item.options || []).map((optText, i) => {
+                        const prefix = correctSet.has(i) ? '+' : '-';
+                        return `${prefix} ${String(optText).trim()}`;
+                    }).join('\n');
+                    const expLine = item.explanation && item.explanation.trim()
+                        ? `\n? ${item.explanation.trim()}`
+                        : '';
+                    return `${String(item.question).trim()}\n${optsLines}${expLine}`;
+                }).join('\n\n');
+
+                // Открываем редактор и подставляем распознанные вопросы
+                openEditor(null);
+                document.getElementById('editor-title').value = parsed.suggestedQuizTitle || suggestedTitle;
+                document.getElementById('editor-raw-input').value = formattedBlocks;
+                handleLiveParse();
+
+                showToast(`Успешно распознано вопросов: ${extractedList.length}! Проверьте и сохраните тест.`, 'success');
+            } catch (err) {
+                console.error('Ошибка ИИ-импорта:', err);
+                showToast(`Ошибка ИИ: ${err.message}`, 'error');
+            } finally {
+                btn.disabled = false;
+                icon.classList.remove('hidden');
+                spinner.classList.add('hidden');
+                label.textContent = 'Распознать вопросы и создать тест';
+            }
+        }
+
+        // Подробное объяснение вопроса во время прохождения теста
+        async function explainCurrentQuestionWithAI() {
+            const apiKey = getSavedApiKey();
+            if (!apiKey) {
+                showToast('Укажите Gemini API Key, чтобы получать пояснения от ИИ', 'info');
+                openApiKeyModal();
+                return;
+            }
+
+            const q = activeSession.questions[activeSession.currentIndex];
+            if (!q) return;
+
+            const btn = document.getElementById('btn-ai-explain-quiz');
+            const hintText = document.getElementById('hint-explanation-text');
+            const origLabel = btn.innerHTML;
+
+            btn.disabled = true;
+            btn.textContent = 'Генерирую объяснение...';
+
+            try {
+                const optionsFormatted = q.options
+                    .map((o, i) => `${i + 1}. ${o.text} ${o.isCorrect ? '(ПРАВИЛЬНЫЙ)' : ''}`)
+                    .join('\n');
+
+                const prompt = `Кратко, понятно и по-академически объясни студенту, почему правильный ответ является верным, а остальные варианты — нет (максимум 3-4 предложения).\n\nВопрос: ${q.question}\nВарианты:\n${optionsFormatted}`;
+
+                const res = await callGeminiAPI({
+                    contents: [{ role: 'user', parts: [{ text: prompt }] }]
+                }, apiKey);
+
+                const answerText = res?.candidates?.[0]?.content?.parts?.[0]?.text;
+                if (answerText) {
+                    hintText.textContent = answerText.trim();
+                    btn.classList.add('hidden');
+                }
+            } catch (err) {
+                showToast(`Ошибка ИИ: ${err.message}`, 'error');
+                btn.innerHTML = origLabel;
+                btn.disabled = false;
+            }
+        }
+
+        // Разбор вопроса с ИИ на экране результатов
+        async function explainReviewQuestionWithAI(qIndex) {
+            const apiKey = getSavedApiKey();
+            if (!apiKey) {
+                showToast('Укажите Gemini API Key для работы ИИ-помощника', 'info');
+                openApiKeyModal();
+                return;
+            }
+
+            const q = activeSession.questions[qIndex];
+            const userSel = activeSession.userAnswers[qIndex] || [];
+            const box = document.getElementById(`review-ai-box-${qIndex}`);
+            const btn = document.getElementById(`btn-review-ai-${qIndex}`);
+
+            btn.disabled = true;
+            btn.textContent = 'ИИ анализирует ошибку...';
+
+            try {
+                const optionsFormatted = q.options.map((o, i) => {
+                    const marks = [];
+                    if (o.isCorrect) marks.push('ПРАВИЛЬНЫЙ');
+                    if (userSel.includes(i)) marks.push('ВЫБРАЛ СТУДЕНТ');
+                    return `- ${o.text} ${marks.length ? `[${marks.join(', ')}]` : ''}`;
+                }).join('\n');
+
+                const prompt = `Ты — преподаватель-наставник. Студент проходил тест и хочет разобраться в вопросе. Объясни логику правильного ответа и, если студент ошибся, в чем ловушка выбранного им варианта (3-5 предложений).\n\nВопрос: ${q.question}\nВарианты:\n${optionsFormatted}`;
+
+                const res = await callGeminiAPI({
+                    contents: [{ role: 'user', parts: [{ text: prompt }] }]
+                }, apiKey);
+
+                const answerText = res?.candidates?.[0]?.content?.parts?.[0]?.text;
+                if (answerText) {
+                    box.innerHTML = `<strong class="text-indigo-700 dark:text-indigo-400">Разбор от Gemini:</strong> ${escapeHTML(answerText.trim())}`;
+                    box.classList.remove('hidden');
+                    btn.classList.add('hidden');
+                }
+            } catch (err) {
+                showToast(`Ошибка ИИ: ${err.message}`, 'error');
+                btn.disabled = false;
+                btn.textContent = 'Разобрать с ИИ';
+            }
+        }
+    </script>
+</body>
+</html>
